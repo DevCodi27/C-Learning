@@ -35,21 +35,23 @@ flowchart LR
 
 ### Week 1: C# & .NET Foundations (Capstone: Employee & Department Management)
 
-- [ ] **Day 1: C# Fundamentals & Type System**
+- [x] **Day 1: C# Fundamentals & Type System**
   - Topics: Value vs Reference Types, Nullable types, Methods/Parameters (`ref`/`out`/`in`), Strings vs StringBuilder, Arrays, Exceptions.
   - Deliverables: Console application, Value/Ref note, LeetCode (*Concatenation of Array*).
   - Interview Prep: Value vs Ref types, string vs StringBuilder, nullable reference types.
   - Skill: [.agents/skills/csharp-fundamentals/SKILL.md](file:///D:/Desktop%20Projects/C%23Learning/EmployeeManagement/.agents/skills/csharp-fundamentals/SKILL.md)
 
-- [ ] **Day 2: Object-Oriented C# & SOLID**
+- [x] **Day 2: Object-Oriented C# & SOLID**
   - Topics: Classes, constructors, properties, encapsulation, inheritance, polymorphism, interfaces vs abstract classes, records & structs, SOLID principles.
   - Deliverables: Domain model class library (>= 3 classes, 1 interface), LeetCode (*Steps to Reduce to Zero*).
   - Interview Prep: Interface vs abstract class, composition vs inheritance, SOLID examples.
+  - Skill: [.agents/skills/csharp-oop-solid/SKILL.md](file:///D:/Desktop%20Projects/C%23Learning/EmployeeManagement/.agents/skills/csharp-oop-solid/SKILL.md)
 
 - [ ] **Day 3: Modern C# & LINQ**
   - Topics: `List<T>`, `Dictionary<TKey, TValue>`, delegates, lambdas, LINQ operators (`Where`, `Select`, `GroupBy`, `OrderBy`), deferred execution, extension methods, pattern matching.
   - Deliverables: LINQ exercise with >= 8 queries, complexity analysis, LeetCode (*Contains Duplicate*).
   - Interview Prep: `IEnumerable` vs `IQueryable`, deferred execution, `List` vs `Dictionary`.
+  - Skill: [.agents/skills/csharp-linq-collections/SKILL.md](file:///D:/Desktop%20Projects/C%23Learning/EmployeeManagement/.agents/skills/csharp-linq-collections/SKILL.md)
 
 - [ ] **Day 4: Unit Testing, Async C# & Tooling**
   - Topics: xUnit framework, Arrange-Act-Assert (AAA), `Task`, `async`/`await`, `CancellationToken`, .NET CLI.
