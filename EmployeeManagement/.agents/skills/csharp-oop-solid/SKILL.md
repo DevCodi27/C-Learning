@@ -274,6 +274,13 @@ public sealed class Contractor : IPayrollCalculable
    - *Model Answer*: Primary constructors allow parameters to be declared directly in the class or record definition, eliminating the boilerplate of private backing fields and manual assignments while keeping constructors concise.
 5. **Explain Liskov Substitution Principle (LSP) with an Employee vs Contractor example.**
    - *Model Answer*: If `Contractor` inherits from `BaseEmployee`, but calling `contractor.BaseSalary` throws an exception because contractors are billed hourly without base salaries, LSP is violated. To adhere to LSP, both classes should implement a common `IPayrollCalculable` interface without inheriting from each other.
+6. **Why does constructor chaining (`CS7036`) occur, and when should you prefer an explicit constructor over a C# 12 primary constructor?**
+   - *Model Answer*: Derived constructors implicitly invoke `: base()` unless `: base(...)` is specified; if the base class has no parameterless constructor, `CS7036` is raised. Primary constructors have no body block for multi-step validation, so when parameters require invariant checks (and/or `init` setters can overwrite primary constructor values via object initializers), an explicit `protected`/`public` constructor is cleaner and avoids split validation paths.
+
+### Day 2 Evaluation Rubric (70% Pass Threshold)
+- **Conceptual / Interview Questions (50%)**: Requires accurate CLR/architectural reasoning (VTable vs IMT dispatch, `struct` boxing on interface cast, `call` vs `callvirt`, and LSP behavioral contracts).
+- **Code-Reading & Invariant Defense (30%)**: Candidate must identify LSP/OCP/ISP violations, missing constructor guards (`ThrowIfNegativeOrZero`, `ThrowIfNullOrWhiteSpace`, `ThrowIfNegative`), mutable setters on domain invariants, and `CS7036` constructor chaining.
+- **LeetCode 1342 Verification (20%)**: Must handle `num == 0` returning `0`, write clean C# (`while (num > 0)` or bitwise `& 1` / `>>= 1` / `BitOperations`), and state `O(log n)` time and `O(1)` space.
 
 ---
 
