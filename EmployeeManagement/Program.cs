@@ -1,7 +1,9 @@
+using EmployeeManagement.Extensions;
 using EmployeeManagement.Models;
 using EmployeeManagement.Services;
 
 var employeeService = new EmployeeService();
+SeedSampleEmployees(employeeService);
 bool isContinue = true;
 List<IPayrollCalculable> payrollItems =
 [
@@ -15,14 +17,15 @@ while (isContinue)
     Console.WriteLine("EMPLOYEE MANAGEMENT SYSTEM");
     Console.WriteLine("1. Add Employee");
     Console.WriteLine("2. View All Employees");
-    Console.WriteLine("3. Search Employee");
+    Console.WriteLine("3. Search Employees");
     Console.WriteLine("4. Update Employee");
     Console.WriteLine("5. Delete Employee");
     Console.WriteLine("6. Calculate Salary");
     Console.WriteLine("7. Calculate Annual Tax");
     Console.WriteLine("8. Polymorphic Payroll (FTE & Contractor)");
-    Console.WriteLine("9. Exit");
-    Console.Write("Enter your choice (1-9): ");
+    Console.WriteLine("9. LINQ Analytics Dashboard");
+    Console.WriteLine("10. Exit");
+    Console.Write("Enter your choice (1-10): ");
 
     if (!int.TryParse(Console.ReadLine(), out int choice))
     {
@@ -39,7 +42,7 @@ while (isContinue)
             ViewAllEmployees(employeeService);
             break;
         case 3:
-            SearchEmployee(employeeService);
+            SearchEmployees(employeeService);
             break;
         case 4:
             UpdateEmployee(employeeService);
@@ -57,11 +60,14 @@ while (isContinue)
             RunPolymorphicPayroll(payrollItems);
             break;
         case 9:
+            RunAnalyticsDashboard(employeeService);
+            break;
+        case 10:
             Console.WriteLine("Exiting the program. Goodbye!");
             isContinue = false;
             break;
         default:
-            Console.WriteLine("Invalid choice. Please select a number between 1 and 9.");
+            Console.WriteLine("Invalid choice. Please select a number between 1 and 10.");
             break;
     }
 }
@@ -158,9 +164,8 @@ string GetDepartment()
     {
         Console.Write($"Enter Employee Department ({string.Join(", ", EmployeeService.ValidDepartments)}): ");
         string department = (Console.ReadLine() ?? string.Empty).Trim();
-        string? matched = Array.Find(EmployeeService.ValidDepartments, d => d.Equals(department, StringComparison.OrdinalIgnoreCase));
 
-        if (matched != null)
+        if (EmployeeService.ValidDepartments.TryGetValue(department, out string? matched))
         {
             return matched;
         }
@@ -192,8 +197,15 @@ void AddEmployee(EmployeeService service)
     string bonusInput = Console.ReadLine() ?? string.Empty;
     decimal? bonus = decimal.TryParse(bonusInput, out decimal parsedBonus) ? parsedBonus : null;
 
-    service.Add(name, position, department, salary, bonus);
-    Console.WriteLine("Employee added successfully!");
+    try
+    {
+        var added = service.Add(name, position, department, salary, bonus);
+        Console.WriteLine($"Employee #{added.Id} ({added.Name}) added successfully!");
+    }
+    catch (ArgumentException ex)
+    {
+        Console.WriteLine($"Validation error: {ex.Message}");
+    }
 }
 
 void ViewAllEmployees(EmployeeService service)
@@ -213,7 +225,45 @@ void ViewAllEmployees(EmployeeService service)
     }
 }
 
-void SearchEmployee(EmployeeService service)
+void SearchEmployees(EmployeeService service)
+{
+    Console.WriteLine("\n--- Search Employees ---");
+    Console.WriteLine("1. Search by Employee ID");
+    Console.WriteLine("2. Search by Department");
+    Console.WriteLine("3. Search by Position");
+    Console.WriteLine("4. Search by Name");
+    Console.Write("Enter option (1-4): ");
+
+    if (!int.TryParse(Console.ReadLine(), out int option))
+    {
+        Console.WriteLine("Invalid option.");
+        return;
+    }
+
+    switch (option)
+    {
+        case 1:
+            SearchById(service);
+            break;
+        case 2:
+            SearchByCriteria(service, "Department", static (emp, term) =>
+                emp.Department.Equals(term, StringComparison.OrdinalIgnoreCase));
+            break;
+        case 3:
+            SearchByCriteria(service, "Position", static (emp, term) =>
+                emp.Position.Contains(term, StringComparison.OrdinalIgnoreCase));
+            break;
+        case 4:
+            SearchByCriteria(service, "Name", static (emp, term) =>
+                emp.Name.Contains(term, StringComparison.OrdinalIgnoreCase));
+            break;
+        default:
+            Console.WriteLine("Invalid option. Please choose 1-4.");
+            break;
+    }
+}
+
+void SearchById(EmployeeService service)
 {
     Console.Write("\nEnter Employee ID to search: ");
     if (!int.TryParse(Console.ReadLine(), out int searchId))
@@ -233,6 +283,31 @@ void SearchEmployee(EmployeeService service)
     }
 }
 
+void SearchByCriteria(EmployeeService service, string label, Func<Employee, string, bool> matcher)
+{
+    Console.Write($"\nEnter {label} to search: ");
+    string term = (Console.ReadLine() ?? string.Empty).Trim();
+    if (string.IsNullOrWhiteSpace(term))
+    {
+        Console.WriteLine($"{label} cannot be empty.");
+        return;
+    }
+
+    var matches = EmployeeService.ProcessMatchingEmployees(
+        service.GetAll(),
+        emp => matcher(emp, term)).ToList();
+
+    if (matches.Count == 0)
+    {
+        Console.WriteLine("No matching employees found.");
+        return;
+    }
+
+    foreach (var emp in matches)
+    {
+        Console.WriteLine($"ID: {emp.Id} | Name: {emp.Name} | Position: {emp.Position} | Dept: {emp.Department} | Salary: {emp.Salary:C}");
+    }
+}
 void UpdateEmployee(EmployeeService service)
 {
     Console.Write("\nEnter Employee ID to update: ");
@@ -261,8 +336,10 @@ void UpdateEmployee(EmployeeService service)
     string newDept = Console.ReadLine() ?? string.Empty;
     if (!string.IsNullOrWhiteSpace(newDept))
     {
-        string? matched = Array.Find(EmployeeService.ValidDepartments, d => d.Equals(newDept.Trim(), StringComparison.OrdinalIgnoreCase));
-        if (matched != null) emp.Department = matched;
+        if (EmployeeService.ValidDepartments.TryGetValue(newDept.Trim(), out string? matched))
+        {
+            emp.Department = matched;
+        }
         else Console.WriteLine("Invalid department entered, keeping current.");
     }
 
@@ -367,4 +444,62 @@ void AnnualTax()
 
     decimal tax = TaxCalculator.CalculateAnnualTax(grossSalary, isRemote);
     Console.WriteLine($"\nAnnual Tax Liability: {tax:C}\n");
+}
+
+void SeedSampleEmployees(EmployeeService service)
+{
+    service.Add("Alice Johnson", "Senior Engineer", "IT", 9500m, 1500m);
+    service.Add("Bob Smith", "Junior Engineer", "IT", 5200m, 500m);
+    service.Add("Carol Davis", "HR Manager", "HR", 7200m, null);
+    service.Add("David Lee", "Financial Analyst", "Finance", 6800m, 800m);
+    service.Add("Eva Patel", "Account Executive", "Sales", 6100m, 1200m);
+}
+
+void RunAnalyticsDashboard(EmployeeService service)
+{
+    var employees = service.GetAll();
+    if (employees.Count == 0)
+    {
+        Console.WriteLine("No employees available for analytics.");
+        return;
+    }
+
+    Console.WriteLine("\n=== LINQ Analytics Dashboard ===");
+
+    Console.WriteLine("\n1. High Earners (>= $6,500):");
+    foreach (var emp in EmployeeAnalyticsService.GetHighEarners(employees, 6500m))
+        Console.WriteLine($"   - {emp.Name} ({emp.Department}): {emp.Salary:C}");
+
+    Console.WriteLine("\n2. Employee Summaries (DTO + TotalCompensation + BonusTier):");
+    foreach (var dto in EmployeeAnalyticsService.GetEmployeeSummaries(employees))
+        Console.WriteLine($"   - #{dto.Id} {dto.Name} | {dto.Department} | Base: {dto.BaseSalary:C} | Total: {dto.TotalCompensation:C} | Tier: {dto.BonusTier}");
+
+    Console.WriteLine("\n3. Sorted by Salary Desc, Name Asc:");
+    foreach (var emp in EmployeeAnalyticsService.GetSortedEmployees(employees))
+        Console.WriteLine($"   - {emp.Name}: {emp.Salary:C}");
+
+    Console.WriteLine("\n4. Department Stats:");
+    foreach (var dept in EmployeeAnalyticsService.GetDepartmentStats(employees))
+        Console.WriteLine($"   - {dept.Department}: {dept.Headcount} staff | Total: {dept.TotalPayroll:C} | Avg: {dept.AverageSalary:C} | Top: {dept.TopEarner}");
+
+    Console.WriteLine("\n5. Quantifiers:");
+    Console.WriteLine($"   - Any employee has bonus: {EmployeeAnalyticsService.HasAnyWithBonus(employees)}");
+    Console.WriteLine($"   - All earn >= $5,000: {EmployeeAnalyticsService.AllMeetMinimumSalary(employees, 5000m)}");
+
+    Console.WriteLine("\n6. Element Operators:");
+    var firstIt = EmployeeAnalyticsService.FindFirstInDepartment(employees, "it");
+    var uniqueEmp = EmployeeAnalyticsService.FindUniqueById(employees, 1);
+    Console.WriteLine($"   - First in IT: {firstIt?.Name ?? "None"}");
+    Console.WriteLine($"   - Unique ID #1: {uniqueEmp?.Name ?? "None"}");
+
+    Console.WriteLine("\n7. Top 3 Earners:");
+    foreach (var emp in EmployeeAnalyticsService.GetTopEarners(employees, 3))
+        Console.WriteLine($"   - {emp.Name}: {emp.Salary:C}");
+
+    Console.WriteLine("\n8. Distinct Positions:");
+    Console.WriteLine($"   - {string.Join(", ", EmployeeAnalyticsService.GetDistinctPositions(employees))}");
+
+    Console.WriteLine("\n9. Extension InDepartment(\"IT\"):");
+    foreach (var emp in employees.InDepartment("IT"))
+        Console.WriteLine($"   - {emp.Name} ({emp.Position})");
 }

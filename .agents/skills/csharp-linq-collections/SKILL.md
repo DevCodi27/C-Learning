@@ -56,22 +56,23 @@ public sealed class EmployeeDirectory
 }
 ```
 
-> **Codebase Refactoring Note (`EmployeeService.cs` & `Employee.cs`)**:
-> Replacing `_employees.Find(e => e.Id == id)` (an $O(n)$ list scan with a `Predicate<Employee>` closure capture of `id`) with `Dictionary<int, Employee>` makes lookups $O(1)$ with zero closure allocation. Replacing `string[] ValidDepartments` and `propertyName.ToLower()` with `HashSet<string>(StringComparer.OrdinalIgnoreCase)` and `string.Equals(..., StringComparison.OrdinalIgnoreCase)` eliminates both linear scans and per-call string heap allocations.
+> **Codebase Refactoring Note (`EmployeeService.cs`, `Employee.cs` & `Program.cs`)**:
+> Replacing `_employees.Find(e => e.Id == id)` (an $O(n)$ list scan with a `Predicate<Employee>` closure capture of `id`) and `Delete(int id)` (`FindById` + `_employees.Remove(emp)`, two $O(n)$ scans plus a backing-array shift) with `Dictionary<int, Employee>` (`TryGetValue`, `Remove(id)`) makes lookups and deletions $O(1)$ with zero closure allocation. Replacing `string[] ValidDepartments` (`Array.Find` with closure capture in `Program.cs`) and `propertyName.ToLower()` with `HashSet<string>(StringComparer.OrdinalIgnoreCase)` and `string.Equals(..., StringComparison.OrdinalIgnoreCase)` eliminates both linear scans and per-call string heap allocations.
 
 ---
 
 ### Delegates, Lambdas, Closures, and Events
 
 #### Delegates (`Func`, `Action`, `Predicate`)
-A delegate is a **type-safe, immutable, multicast function pointer object** (`MulticastDelegate`) in the CLR holding a target instance reference (`_target`) and a method pointer (`_methodPtr`).
+A delegate is a **type-safe, immutable, multicast function pointer object** (`MulticastDelegate`) in the CLR holding a target instance reference (`_target`) and a method pointer (`_methodPtr`). Chaining with `+=` allocates a new combined delegate via `Delegate.Combine` rather than mutating the existing instance.
 - **`Action<T1, ...>`**: Returns `void` (up to 16 parameters). Used for side-effects, logging, notifications.
 - **`Func<T1, ..., TResult>`**: Returns `TResult` (last type argument is always the return type). Used for projections, filters, selectors.
-- **`Predicate<T>`**: Legacy equivalent of `Func<T, bool>` used by `List<T>.Find` and `List<T>.Exists`. LINQ standardized on `Func<T, bool>`.
+- **`Predicate<T>`**: Legacy equivalent of `Func<T, bool>` used by `List<T>.Find`, `List<T>.Exists`, and `Array.Find`. LINQ standardized on `Func<T, bool>`. Note that `Predicate<T>` and `Func<T, bool>` are **nominally incompatible** delegate types — you cannot pass a `Func<T, bool>` variable directly where a `Predicate<T>` is expected.
 
 #### Lambdas & Closure Capture (CLR Warning)
 When a lambda references a local variable from its enclosing scope, the C# compiler (**Roslyn**) generates a hidden **`<>c__DisplayClass` heap class** and hoists that local variable into a field on it so the variable outlives the stack frame.
 - **Zero-Allocation `static` Lambdas (C# 9+)**: Mark lambdas `static` when they do not need outer variables (`employees.Where(static e => e.Salary > 5000m)`). The compiler guarantees no closure allocation and caches a single delegate instance.
+- **`for`-Loop vs `foreach` Capture**: A `for` loop shares one loop-variable storage slot across iterations (`for (int i = 0; ...)`), so lambdas created inside it all see the final mutated `i` unless copied into a loop-scoped local (`int copy = i;`). Since C# 5, `foreach` creates a fresh per-iteration variable automatically.
 
 #### Events (`event EventHandler<TEventArgs>`)
 An `event` wraps a delegate with `add` / `remove` accessors so external subscribers can only attach (`+=`) or detach (`-=`), never overwrite (`=`) or invoke the delegate directly from outside the publisher.
@@ -109,7 +110,7 @@ public sealed class PromotionPublisher
 LINQ (Language Integrated Query) operates over `IEnumerable<T>` (in-memory LINQ to Objects) and `IQueryable<T>` (expression trees translated by providers like EF Core).
 
 #### Deferred vs. Immediate Execution
-- **Deferred (Streaming / Lazy)**: Operators like `Where`, `Select`, `SelectMany`, `OrderBy`, `Skip`, `Take` do **not** execute when called. They construct an iterator state machine object (`IEnumerable<T>`) that yields elements on demand when `foreach` or a materializing operator pulls from `MoveNext()`.
+- **Deferred (Streaming / Lazy)**: Operators like `Where`, `Select`, `SelectMany`, `Take`, `Skip` compile to `yield return` iterator state machines (`IEnumerable<T>`) that do **not** allocate an intermediate `List<T>` or execute when called — they yield elements one at a time on `MoveNext()`. (Contrast this with eager helpers like `EmployeeService.ProcessMatchingEmployees` that allocate `new List<Employee>()` upfront.)
   - *Note on `OrderBy` / `GroupBy`*: Execution is still **deferred** until enumeration starts, but once pulled, they **buffer** the sequence internally before yielding the first element.
 - **Immediate (Materializing)**: Operators that return a concrete scalar or collection execute **immediately**:
   - Collection materializers: `ToList()`, `ToArray()`, `ToDictionary()`, `ToHashSet()`, `ToLookup()`
@@ -180,16 +181,21 @@ public static class EmployeeExtensions
         return employee.Salary + (employee.PerformanceBonus ?? 0m);
     }
 
-    // Custom deferred-execution pipeline operator using yield return
+    // Eager argument validation + local iterator function for deferred streaming
     public static IEnumerable<Employee> InDepartment(this IEnumerable<Employee> source, string department)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(department);
 
-        foreach (var employee in source)
+        return Core();
+
+        IEnumerable<Employee> Core()
         {
-            if (employee.Department.Equals(department, StringComparison.OrdinalIgnoreCase))
-                yield return employee;
+            foreach (var employee in source)
+            {
+                if (employee.Department.Equals(department.Trim(), StringComparison.OrdinalIgnoreCase))
+                    yield return employee;
+            }
         }
     }
 }
@@ -220,6 +226,16 @@ public static string ClassifyCompensationTier(IPayrollCalculable payable) => pay
 
 > **Inherited Property Matching**: Because `FullTimeEmployee` inherits `Id`, `Name`, and `BaseSalary` from `BaseEmployee : IPayrollCalculable`, property patterns (`FullTimeEmployee { BaseSalary: >= 10000m }`) match inherited properties directly, and `BaseEmployee` can serve as a shared fallback pattern arm before `_`.
 
+```csharp
+// C# 11+ List Pattern matching over sorted salaries
+public static string DescribeSalaryRange(decimal[] sortedSalaries) => sortedSalaries switch
+{
+    [] => "No employees",
+    [var only] => $"Single salary: {only:C}",
+    [var highest, .., var lowest] => $"Range: {lowest:C} - {highest:C}"
+};
+```
+
 ---
 
 ## 2. Common Pitfalls & Anti-Patterns
@@ -231,6 +247,7 @@ public static string ClassifyCompensationTier(IPayrollCalculable payable) => pay
 - ❌ **Anti-Pattern 5: Captured Loop Variable / Closure Allocations in Hot Paths**: Capturing mutable variables inside lambdas creates unexpected shared state or heap allocations (`<>c__DisplayClass`). Use `static` lambdas where possible.
 - ❌ **Anti-Pattern 6: Event Memory Leaks**: Subscribing to a long-lived publisher's `event` without unsubscribing (`-=`) keeps the subscriber alive via the delegate's `_target` reference, preventing GC collection.
 - ❌ **Anti-Pattern 7: Multi-Pass Aggregation & Empty Sequence `.Average()`**: Calling `.Sum()` and `.Average()` separately on an unmaterialized `IEnumerable<T>` enumerates twice, and `.Average()` throws `InvalidOperationException` on an empty sequence. Guard for emptiness or compute summary totals in a single pass (or inside non-empty `GroupBy` buckets).
+- ❌ **Anti-Pattern 8: Chaining `.OrderBy().OrderBy()`**: Calling `OrderBy` a second time overwrites the primary sort rather than adding a secondary key. **Fix**: Chain `.ThenBy(...)` / `.ThenByDescending(...)` after `OrderBy`/`OrderByDescending`.
 
 ---
 
@@ -251,10 +268,32 @@ public static string ClassifyCompensationTier(IPayrollCalculable payable) => pay
 
 ## 4. Trainee Doubts & Clarifications (Dynamically Updated)
 
-*(Will be populated automatically whenever the trainee asks questions or requests CLR/runtime deep dives during Day 3.)*
+### Q&A: DTOs, `List<T>` Resizing, Hash Lookup Mechanics, and Mutable Keys
+
+- **What is a DTO (Data Transfer Object) and why not return `Employee` directly?**
+  - Domain models (like `Models/Employee.cs`) carry sensitive fields (`Salary`, `PerformanceBonus`) and internal state. A **DTO** (e.g., `public sealed record EmployeeDirectoryDto(int Id, string Name, string Position, string Department);`) is an immutable, purpose-built projection returned across API/UI boundaries for security, payload minimization, and contract decoupling.
+- **Why does `new List<EmployeeDto>(employees.Count)` outperform `new List<EmployeeDto>()`?**
+  - `List<T>` starts backed by `Array.Empty<T>()` (`Capacity = 0`), allocates `T[4]` on the first `Add`, and then doubles capacity (`4 -> 8 -> 16 -> 32 ...`) on overflow, calling `Array.Copy` each time and leaving old backing arrays for Gen 0 GC. Pre-sizing via `capacity` allocates the exact `T[]` array once with zero intermediate copies.
+- **How does `Dictionary<TKey, TValue>` resolve a lookup internally?**
+  1. Computes `uint hash = (uint)(key.GetHashCode() & 0x7FFFFFFF)` (the bitwise AND clears the MSB sign bit of a signed 32-bit `int` so modulo bucket indexing is always non-negative).
+  2. Maps to `buckets[hash % buckets.Length]` (stores `entryIndex + 1`, where `0` means empty).
+  3. Walks the `entries[]` collision chain (`{ hashCode, next, key, value }`), fast-comparing `entry.hashCode == hash` first and then confirming true equality via `EqualityComparer<TKey>.Default.Equals(entry.key, key)` (required because distinct keys can collide into the same bucket or even the same 32-bit hash code).
+- **Why is `EmployeeService.Delete(int id)` $O(n)$ on `List<Employee>`, and why do mutable `{ get; set; }` keys break `Dictionary`?**
+  - In `Services/EmployeeService.cs`, `Delete(int id)` calls `FindById(id)` ($O(n)$ scan + closure capture) followed by `_employees.Remove(emp)` (a second $O(n)$ `IndexOf` scan + $O(n)$ `Array.Copy` shift). Replacing this with `Dictionary<int, Employee>.Remove(id)` cuts it to $O(1)$ average.
+  - Using mutable `{ get; set; }` properties (like `Employee.Department` or `Employee.Id` in `Models/Employee.cs`) inside `GetHashCode()` violates the CLR hash contract: mutating the property after insertion strands the entry in its old bucket ("ghost entry") so `ContainsKey` / `Remove` hash to a different bucket and return `false`. Key dictionaries by immutable primitives (`int` ID) or `{ get; init; }` identity properties (as in `Models/BaseEmployee.cs`).
+- **How do you look up the canonical casing from a case-insensitive `HashSet<string>` without `Array.Find`, and how do you iterate values in `Dictionary<int, Employee>`?**
+  - Use `ValidDepartments.TryGetValue(input.Trim(), out string? matched)` instead of `Array.Find(...)`. It finds `"IT"` from `"it"` in $O(1)$ with zero closure allocation and returns the canonical element stored in the set.
+  - Iterating a `Dictionary<int, Employee>` directly yields `KeyValuePair<int, Employee>` (`.Key` / `.Value`). Iterate `_employeesById.Values` (or use `_employeesById.Values.Sum(static e => e.Salary)` and divide by `_employeesById.Count` for single-pass aggregation).
+- **Why choose a `static` method over an instance ("normal") method, and when should you avoid `static`?**
+  - **CLR Mechanics:** A `static` method belongs to the type itself (`ContainsDuplicateSolver.ContainsDuplicate`, `TaxCalculator.CalculateAnnualTax`), so callers avoid allocating a stateless object on the managed heap (`new`), skip passing the hidden `this` pointer as arg 0, and emit a direct IL `call` (no `callvirt` `this` null-check or virtual dispatch), making JIT inlining trivial.
+  - **Delegate / LINQ Advantage:** Passing a `static` method or `static` lambda to `Func`/`Action` sets the delegate's `_target = null`, allowing Roslyn to cache one delegate instance with zero closure heap allocation.
+  - **Purity Signal vs. Week 2 DI Caveat:** `static` signals a pure, parameter-only operation (algorithms, `PayrollService`, `TaxCalculator`, `EmployeeService.IsValidDepartment`, extension methods). Keep methods **instance-based** (and behind interfaces like `IPayrollCalculable` or Week 2 repository/service interfaces) whenever a class holds state (`EmployeeService._employeesById`), requires polymorphism, or needs Dependency Injection and mocking in unit tests.
 
 ---
 
 ## 5. Code Review Findings & Best Practices (Dynamically Updated)
 
-*(Will be populated automatically from `csharp-reviewer` audits on Day 3 code and LeetCode submissions.)*
+- **LeetCode 217 (`Practise/ContainDuplicateSolution.cs`) — `HashSet<T>.Add` Single-Lookup Pattern & `CS0236` Field Initializer Trap:**
+  - ✅ **Optimal `HashSet<T>` Usage:** Pre-sizing `new HashSet<int>(nums.Length)` + checking `if (!seen.Add(num))` performs a single hash lookup and insertion in one step ($O(n)$ time / $O(n)$ space) with early exit, avoiding double-hashing (`Contains` + `Add`).
+  - ❌ **Avoid Executable Code in Class Body (`CS0236`):** Writing `public class Main () { ... }` with statements inside the class body turns variables into **instance field initializers**, which cannot reference sibling instance fields (`sol`, `nums`). Put runner/demo logic inside a `static void RunDemo()` method (or an xUnit test), not in class-level fields, since `Program.cs` already owns the top-level entry point.
+  - ✅ **Modern C# 12+ Hygiene:** Always declare a file-scoped `namespace` (e.g., `namespace EmployeeManagement.Practise;`), mark stateless helper methods `static`, verify spelling/API names (`ContainsDuplicate`), and use C# 12 collection expressions (`int[] nums = [1, 2, 3];`).

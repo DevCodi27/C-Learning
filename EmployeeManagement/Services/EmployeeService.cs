@@ -1,54 +1,74 @@
+using System.Globalization;
 using EmployeeManagement.Models;
 
 namespace EmployeeManagement.Services;
 
 public class EmployeeService
 {
-    private readonly List<Employee> _employees = new();
+    private readonly Dictionary<int, Employee> _employeesById = new();
     private int _nextId = 0;
 
-    public static readonly string[] ValidDepartments = ["HR", "IT", "Finance", "Sales", "Marketing"];
-
-    public IReadOnlyList<Employee> GetAll() => _employees.AsReadOnly();
-
-    public int GetCount() => _employees.Count;
-
-    public void Add(string name, string position, string department, decimal salary, decimal? performanceBonus)
+    public static readonly HashSet<string> ValidDepartments = new(StringComparer.OrdinalIgnoreCase)
     {
+        "HR", "IT", "Finance", "Sales", "Marketing"
+    };
+
+
+    public static bool IsValidDepartment(string? department) => !string.IsNullOrWhiteSpace(department) && ValidDepartments.Contains(department.Trim());
+
+    public IReadOnlyCollection<Employee> GetAll() => _employeesById.Values;
+
+    public int GetCount() => _employeesById.Count;
+
+    public Employee Add(string name, string position, string department, decimal salary, decimal? performanceBonus)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        if (!IsValidDepartment(department)) throw new ArgumentException($"Invalid department: '{department}'.", nameof(department));
+
         _nextId++;
-        var newEmployee = new Employee
+        var employee = new Employee
         {
             Id = _nextId,
-            Name = name,
-            Position = position,
-            Department = department,
+            Name = name.Trim(),
+            Position = position.Trim(),
+            Department = department.Trim(),
             Salary = salary,
             PerformanceBonus = performanceBonus
         };
-        _employees.Add(newEmployee);
+
+        if(!_employeesById.TryAdd(employee.Id, employee)) throw new InvalidOperationException($"Duplicate employee ID {employee.Id}");
+        return employee;
     }
 
-    public Employee? FindById(int id) => _employees.Find(e => e.Id == id);
+    public Employee? FindById(int id) => _employeesById.TryGetValue(id, out var employee) ? employee: null;
 
-    public bool Delete(int id)
-    {
-        var emp = FindById(id);
-        if (emp is null) return false;
-        _employees.Remove(emp);
-        return true;
-    }
+    public bool Delete(int id) => _employeesById.Remove(id);
 
     public (decimal TotalPayroll, decimal AverageSalary) GetPayrollSummary()
     {
-        if (_employees.Count == 0) return (0m, 0m);
+        if (_employeesById.Count == 0) return (0m, 0m);
 
-        decimal total = 0m;
-        foreach (var emp in _employees)
-        {
-            total += emp.Salary;
-        }
+        decimal total = _employeesById.Values.Sum(static e => e.Salary);
+        decimal average = total/_employeesById.Count;
 
-        decimal average = total / _employees.Count;
         return (total, average);
     }
+
+    public static IEnumerable<Employee> ProcessMatchingEmployees( IEnumerable<Employee> employees, Func<Employee, bool> filter,
+        Action<Employee>? auditAction = null)
+    {
+        var matches = new List<Employee>();
+        foreach (var emp in employees)
+        {
+            if(filter(emp))
+            {
+                auditAction?.Invoke(emp);
+                matches.Add(emp);
+            }
+        }
+        return matches;
+    }
+
+
 }
