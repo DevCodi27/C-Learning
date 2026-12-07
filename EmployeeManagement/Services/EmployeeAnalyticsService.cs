@@ -101,7 +101,7 @@ public static class EmployeeAnalyticsService
         ArgumentException.ThrowIfNullOrWhiteSpace(department);
 
         // TODO: Use .FirstOrDefault(...)
-        return employees.FirstOrDefault(e => e.Department.Equals("IT", StringComparison.OrdinalIgnoreCase));
+        return employees.FirstOrDefault(e => e.Department.Equals(department, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
