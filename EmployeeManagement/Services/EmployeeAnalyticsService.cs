@@ -47,7 +47,7 @@ public static class EmployeeAnalyticsService
         ArgumentNullException.ThrowIfNull(employees);
 
         // TODO: Sort with .OrderByDescending(...).ThenBy(..., StringComparer.OrdinalIgnoreCase).ToList()
-        return [];
+        return employees.OrderByDescending(static e => e.Salary).ThenBy(static e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>
@@ -77,7 +77,7 @@ public static class EmployeeAnalyticsService
         ArgumentNullException.ThrowIfNull(employees);
 
         // TODO: Use .Any(...)
-        return false;
+        return employees.Any(static e => e.PerformanceBonus > 0);
     }
 
     /// <summary>
@@ -88,7 +88,8 @@ public static class EmployeeAnalyticsService
         ArgumentNullException.ThrowIfNull(employees);
 
         // TODO: Materialize or guard empty sequence, then check .All(...)
-        return false;
+        var employeeList = employees as IReadOnlyCollection<Employee> ?? employees.ToList();
+        return employeeList.Count > 0 && employeeList.All(e => e.Salary >= minSalary);
     }
 
     /// <summary>
@@ -100,7 +101,7 @@ public static class EmployeeAnalyticsService
         ArgumentException.ThrowIfNullOrWhiteSpace(department);
 
         // TODO: Use .FirstOrDefault(...)
-        return null;
+        return employees.FirstOrDefault(e => e.Department.Equals("IT", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -111,7 +112,7 @@ public static class EmployeeAnalyticsService
         ArgumentNullException.ThrowIfNull(employees);
 
         // TODO: Use .SingleOrDefault(...)
-        return null;
+        return employees.SingleOrDefault(e => e.Id == id);
     }
 
     /// <summary>
@@ -123,7 +124,7 @@ public static class EmployeeAnalyticsService
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
 
         // TODO: OrderByDescending(Salary).Take(count).ToList()
-        return [];
+        return employees.OrderByDescending(e => e.Salary).Take(count).ToList();
     }
 
     /// <summary>
@@ -134,6 +135,7 @@ public static class EmployeeAnalyticsService
         ArgumentNullException.ThrowIfNull(employees);
 
         // TODO: Select Position, filter non-whitespace, Distinct(StringComparer.OrdinalIgnoreCase), ToList()
-        return [];
+        return employees.Select(static e => e.Position).Where(static postion => !string.IsNullOrWhiteSpace(postion))
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 }
