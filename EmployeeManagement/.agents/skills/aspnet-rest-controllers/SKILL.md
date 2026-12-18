@@ -11,6 +11,14 @@ description: >-
 
 ## 1. Core Concepts & Enterprise Patterns
 
+### Console (`Microsoft.NET.Sdk`) ➔ Web API (`Microsoft.NET.Sdk.Web`) Migration Bridge
+
+Transitioning from a Week 1 console application (`EmployeeManagement`) to an ASP.NET Core Web API (`EmployeeManagement.Api`) changes four architectural fundamentals:
+1. **Host & Entry Point**: `WebApplication.CreateBuilder(args)` replaces the single-user `while (...) Console.ReadLine()` loop with an embedded **Kestrel** HTTP server.
+2. **Request Surface**: HTTP requests (`GET /api/employees`, `POST /api/employees`) replace console menu choices.
+3. **Per-Request State (`HttpContext`)**: Each incoming request receives an `HttpContext` (`Request`, `Response`, `User`, `RequestServices`, `RequestAborted` `CancellationToken`) instead of shared `Console` I/O.
+4. **Thread-Safe Shared State**: Kestrel dispatches requests concurrently on the `.NET ThreadPool`. A Week 1 `Dictionary<int, Employee>` + `_nextId++` will corrupt state under concurrent requests; in-memory stores must use `ConcurrentDictionary<TKey, TValue>` + `Interlocked.Increment(ref _nextId)` (or `.NET 9+ System.Threading.Lock`) until replaced by a database.
+
 ### ASP.NET Core HTTP & Kestrel Request Pipeline
 
 In modern .NET (.NET 8–11), ASP.NET Core is a self-hosted, cross-platform console application whose `Program.cs` boots an embedded, high-performance async HTTP server named **Kestrel**.
@@ -98,6 +106,8 @@ Model binding hydrates C# action parameters from the raw HTTP request in a stric
 | **`[FromServices]`** | DI `IServiceProvider` | Action-specific service injection | `[FromServices] EmployeeAnalyticsService analytics` |
 
 > **Important**: Only **one** parameter per action may use `[FromBody]` because the HTTP request body is a forward-only stream (`PipeReader`). Combine multiple body fields into a single request DTO.
+>
+> **Positional `record` Validation Nuance**: When putting DataAnnotations on primary-constructor `record` DTOs, always use the `[property: ...]` attribute target (`[property: Required, StringLength(100, MinimumLength = 2)] string Name`) so attributes attach to the generated C# property where `ModelState` validation and OpenAPI inspect them—not just the constructor parameter.
 
 ---
 
@@ -175,6 +185,15 @@ public sealed record EmployeeResponse(
     string DepartmentCode,
     decimal Salary,
     decimal? PerformanceBonus);
+
+public sealed record CreateDepartmentRequest(
+    [property: Required, StringLength(20, MinimumLength = 2)] string Code,
+    [property: Required, StringLength(80, MinimumLength = 2)] string Name);
+
+public sealed record DepartmentResponse(
+    string Code,
+    string Name,
+    int EmployeeCount);
 ```
 
 ```csharp
